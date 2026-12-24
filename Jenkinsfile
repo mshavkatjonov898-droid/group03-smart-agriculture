@@ -14,7 +14,7 @@ pipeline {
 
     environment {
         IMAGE_NAME        = 'group03-smart-agriculture'
-        CONTAINER_NAME    = 'group03-smart-agriculture-app'
+        CONTAINER_NAME    = 'group03-smart-agriculture-ci'
         HOST_PORT         = '5003'
         APP_PORT          = '5000'
         MQTT_HOST         = 'mqtt.digi2t.uz'
@@ -110,18 +110,23 @@ pipeline {
                 sh '''
                     sleep 3
 
+                    CHECK_HOST="127.0.0.1"
+                    if [ -f /.dockerenv ] && getent hosts host.docker.internal >/dev/null 2>&1; then
+                        CHECK_HOST="host.docker.internal"
+                    fi
+
                     # Health check must succeed without requiring live MQTT messages
                     curl --fail --silent --show-error \
                       --retry 10 --retry-delay 2 --retry-all-errors \
                       --connect-timeout 5 --max-time 10 \
-                      http://127.0.0.1:$HOST_PORT/health
+                      http://$CHECK_HOST:$HOST_PORT/health
 
                     echo
                     curl --fail --silent --show-error --max-time 10 \
-                      http://127.0.0.1:$HOST_PORT/ | grep -q "Smart Agriculture"
+                      http://$CHECK_HOST:$HOST_PORT/ | grep -q "Smart Agriculture"
                     echo "Dashboard HTML OK"
 
-                    STATUS=$(curl --fail --silent --max-time 10 http://127.0.0.1:$HOST_PORT/api/status)
+                    STATUS=$(curl --fail --silent --max-time 10 http://$CHECK_HOST:$HOST_PORT/api/status)
                     echo "API Status: $STATUS"
                     echo "$STATUS" | grep -q '"mqtt"'
                 '''
