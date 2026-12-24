@@ -1,0 +1,12 @@
+# Group 3 — Smart Agriculture and Irrigation Dependencies
+Flask==3.1.2
+paho-mqtt==2.1.0
+mysql-connector-python==9.2.0
+matplotlib==3.10.1
+python-dotenv==1.2.1
+pytest==8.4.2
+
+# RAG AI Coding Agent dependencies (agent.py)
+requests>=2.31
+numpy==1.26.4
+beautifulsoup4>=4.12

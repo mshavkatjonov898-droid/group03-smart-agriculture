@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Group 3 — Smart Agriculture &amp; Irrigation Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-title">
+      <h1>Group 3 — Smart Agriculture &amp; Irrigation</h1>
+      <p class="subtitle">Real-time IoT Telemetry Dashboard &middot; Topic Prefix: <code>{{ topic_prefix }}</code></p>
+    </div>
+    <div class="topbar-status">
+      <div class="status-row">
+        <span id="mqtt-badge" class="badge badge-warn">MQTT: connecting</span>
+        <span id="db-badge" class="badge badge-neutral">DB: checking</span>
+      </div>
+      <div class="meta-line">
+        <span>Last MQTT Update: <strong id="last-update">Waiting for sensor data...</strong></span>
+        <span>Valid: <strong id="msg-valid">0</strong> | Invalid: <strong id="msg-invalid">0</strong> | Unsupported: <strong id="msg-unsupported">0</strong> | Dup: <strong id="msg-dup">0</strong></span>
+      </div>
+    </div>
+  </header>
+
+  <div class="notice-banner">
+    Educational Simulation: Displays synthetic classroom MQTT data. Indicators and alerts are educational simulations and must not be used for real agricultural or industrial control.
+  </div>
+
+  <main class="container">
+    <!-- KPI Summary Row -->
+    <section class="kpi-grid" aria-label="Key Performance Indicators">
+      <article class="kpi-card">
+        <span class="kpi-label">Average Soil Moisture</span>
+        <strong id="kpi-avg-moisture" class="kpi-value">-- %</strong>
+        <span id="kpi-moisture-sub" class="kpi-sub">Dry-soil threshold: &lt; 30.0%</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Est. Irrigation Water Usage</span>
+        <strong id="kpi-water-liters" class="kpi-value">0.00 L</strong>
+        <span id="kpi-water-sub" class="kpi-sub">Integrated from flow &amp; elapsed time</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Active Irrigation Fields</span>
+        <strong id="kpi-active-fields" class="kpi-value">0 / 3</strong>
+        <span id="kpi-active-sub" class="kpi-sub">Reporting fields: 0 / 3</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Recent Abnormal Events</span>
+        <strong id="kpi-alert-count" class="kpi-value">0</strong>
+        <span id="kpi-thresholds-sub" class="kpi-sub">Low tank &lt; 20% &middot; pH 5.5–7.5</span>
+      </article>
+    </section>
+
+    <!-- Live Field Cards (All 12 Telemetry Fields per Device) -->
+    <section class="section">
+      <div class="section-header">
+        <h2>Simulated Agricultural Fields (12 Telemetry Measurements Each)</h2>
+        <span id="refresh-indicator" class="muted">Auto-updating every 2s (no page refresh)</span>
+      </div>
+      <div id="fields-grid" class="fields-grid">
+        {% for dev_id in device_ids %}
+        <article class="field-card field-unavailable" data-device="{{ dev_id }}">
+          <div class="field-card-header">
+            <div>
+              <h3>{{ device_meta[dev_id].name }}</h3>
+              <span class="field-meta">{{ dev_id }} &middot; Crop: {{ device_meta[dev_id].crop }} &middot; <code>{{ device_meta[dev_id].topic }}</code></span>
+            </div>
+            <span class="badge badge-muted field-state-badge">Unavailable</span>
+          </div>
+          <div class="field-status-strip">
+            <span>Irrigation: <strong class="field-irrigation-val">--</strong></span>
+            <span>Age: <strong class="field-age-val">No data</strong></span>
+          </div>
+          <div class="telemetry-grid">
+            {% for key in telemetry_fields %}
+            <div class="metric-item" data-metric="{{ key }}">
+              <span class="metric-label">{{ telemetry_specs[key].label }}</span>
+              <span class="metric-value">--</span>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="field-footer">
+            <span class="field-run-meta">Run: -- &middot; Seq: --</span>
+            <span class="field-alerts-inline"></span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+
+    <!-- Cross-Field Comparison Table -->
+    <section class="section">
+      <div class="section-header">
+        <h2>Cross-Field Comparison</h2>
+        <span class="muted">Live comparison of moisture, climate, pH, tank level, irrigation status &amp; water usage</span>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Field</th>
+              <th>Soil Moisture</th>
+              <th>Soil / Air Temp</th>
+              <th>Air Humidity</th>
+              <th>Soil pH</th>
+              <th>Water Tank</th>
+              <th>Flow Rate</th>
+              <th>Irrigation</th>
+              <th>Est. Water Used</th>
+            </tr>
+          </thead>
+          <tbody id="comparison-tbody">
+            <tr><td colspan="9" class="empty-cell">Waiting for telemetry readings...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Historical Matplotlib Charts -->
+    <section class="section">
+      <div class="section-header controls-header">
+        <h2>Historical Data Visualizations (Matplotlib)</h2>
+        <div class="chart-controls">
+          <label>
+            Device:
+            <select id="chart-device-select">
+              <option value="all" selected>All Fields</option>
+              {% for dev_id in device_ids %}
+              <option value="{{ dev_id }}">{{ dev_id }} — {{ device_meta[dev_id].crop }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>
+            Time Range:
+            <select id="chart-minutes-select">
+              <option value="15">Last 15 minutes</option>
+              <option value="60" selected>Last 60 minutes</option>
+              <option value="360">Last 6 hours</option>
+              <option value="1440">Last 24 hours</option>
+            </select>
+          </label>
+          <button id="refresh-charts-btn" type="button" class="btn">Refresh Charts</button>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <figure class="chart-card">
+          <figcaption>1. Soil Moisture (%) &amp; Soil Temperature (°C)</figcaption>
+          <img id="chart-moisture" src="/api/charts/moisture?device=all&minutes={{ default_minutes }}" alt="Soil Moisture and Temperature Chart">
+        </figure>
+        <figure class="chart-card">
+          <figcaption>2. Water Tank Level (%), Flow Rate (L/min) &amp; Soil pH</figcaption>
+          <img id="chart-irrigation" src="/api/charts/irrigation?device=all&minutes={{ default_minutes }}" alt="Water Tank, Flow Rate and Soil pH Chart">
+        </figure>
+      </div>
+    </section>
+
+    <!-- Abnormal Condition Event History -->
+    <section class="section">
+      <div class="section-header controls-header">
+        <h2>Abnormal Condition Event History</h2>
+        <div class="chart-controls">
+          <label>
+            Filter Field:
+            <select id="events-device-select">
+              <option value="all" selected>All Fields</option>
+              {% for dev_id in device_ids %}
+              <option value="{{ dev_id }}">{{ dev_id }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Timestamp (UTC)</th>
+              <th>Field</th>
+              <th>Condition</th>
+              <th>Severity</th>
+              <th>Metric</th>
+              <th>Value / Threshold</th>
+              <th>Details</th>
+            </tr>
+          </thead>
+          <tbody id="events-tbody">
+            <tr><td colspan="7" class="empty-cell">No abnormal events detected yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+</body>
+</html>

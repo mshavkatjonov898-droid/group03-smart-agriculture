@@ -1,0 +1,71 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: group03-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-smart_agriculture}
+      MYSQL_USER: ${MYSQL_USER:-agri_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agri_pass}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u$$MYSQL_USER -p$$MYSQL_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  phpmyadmin:
+    image: phpmyadmin/phpmyadmin:latest
+    container_name: group03-phpmyadmin
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      PMA_HOST: mysql
+      PMA_PORT: 3306
+    ports:
+      - "8080:80"
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: group03-smart-agriculture-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      MQTT_HOST: ${MQTT_HOST:-mqtt.digi2t.uz}
+      MQTT_PORT: ${MQTT_PORT:-8883}
+      MQTT_USE_TLS: ${MQTT_USE_TLS:-true}
+      MQTT_TLS_INSECURE: ${MQTT_TLS_INSECURE:-false}
+      MQTT_USERNAME: ${MQTT_USERNAME:-}
+      MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_CLIENT_ID: ${MQTT_CLIENT_ID:-group03-smart-agriculture}
+      MQTT_TOPIC_PREFIX: ${MQTT_TOPIC_PREFIX:-group03/#}
+      MQTT_ENABLED: ${MQTT_ENABLED:-true}
+      DB_BACKEND: mysql
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_USER: ${MYSQL_USER:-agri_user}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-agri_pass}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-smart_agriculture}
+      DRY_SOIL_THRESHOLD_PCT: ${DRY_SOIL_THRESHOLD_PCT:-30.0}
+      LOW_TANK_THRESHOLD_PCT: ${LOW_TANK_THRESHOLD_PCT:-20.0}
+      SOIL_PH_MIN: ${SOIL_PH_MIN:-5.5}
+      SOIL_PH_MAX: ${SOIL_PH_MAX:-7.5}
+      STALE_AFTER_SECONDS: ${STALE_AFTER_SECONDS:-15.0}
+    ports:
+      - "${FLASK_PORT:-5000}:5000"
+
+volumes:
+  mysql_data:
